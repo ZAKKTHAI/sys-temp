@@ -1,0 +1,95 @@
+
+name: Build and Publish Arch Package
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: archlinux
+
+    steps:
+      # ソースコード取得
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Rust / makepkg でビルド
+      - name: Build Arch package
+        run: |
+          set -e
+          
+          if [ ! -f PKGBUILD ]; then
+            echo "PKGBUILD not found!"
+            exit 1
+          fi
+
+          makepkg --cleanbuild --syncdeps --noconfirm
+
+      # パッケージの存在確認
+      - name: Check package
+        run: |
+          set -e
+          ls -lh *.pkg.tar.zst
+
+      # SSH設定
+      - name: Setup SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.PACMAN_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PACMAN_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      # pacmanサーバーへ転送
+      - name: Upload package
+        env:
+          PACMAN_HOST: ${{ secrets.PACMAN_HOST }}
+          PACMAN_USER: ${{ secrets.PACMAN_USER }}
+        run: |
+          set -e
+
+          for pkg in *.pkg.tar.zst; do
+            scp "$pkg" \
+              "${PACMAN_USER}@${PACMAN_HOST}:/srv/pacman/incoming/"
+          done
+
+      # pacmanリポジトリへ登録
+      - name: Register package
+        env:
+          PACMAN_HOST: ${{ secrets.PACMAN_HOST }}
+          PACMAN_USER: ${{ secrets.PACMAN_USER }}
+        run: |
+          ssh "${PACMAN_USER}@${PACMAN_HOST}" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+
+          REPO="/srv/pacman"
+          INCOMING="$REPO/incoming"
+          DB="$REPO/custom.db.tar.gz"
+
+          shopt -s nullglob
+          packages=("$INCOMING"/*.pkg.tar.zst)
+
+          if [ ${#packages[@]} -eq 0 ]; then
+            echo "No packages found!"
+            exit 1
+          fi
+
+          # 排他ロック付きでDB更新
+          flock -x "$REPO/.repo.lock" \
+            repo-add -R "$DB" "${packages[@]}"
+
+          # 登録済みパッケージを削除
+          rm -f "${packages[@]}"
+
+          echo "Repository updated successfully!"
+          REMOTE
+
