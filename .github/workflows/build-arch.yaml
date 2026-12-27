@@ -38,14 +38,14 @@ jobs:
           echo "pkgver=$PKGVER" >> "$GITHUB_OUTPUT"
           echo "Package version: $PKGVER"
 
-      # PKGBUILDを自動生成
-        - name: Generate PKGBUILD
+        # PKGBUILDを自動生成
+      - name: Generate PKGBUILD
         env:
           PKGVER: ${{ steps.metadata.outputs.pkgver }}
         run: |
           set -euo pipefail
 
-          SOURCE_DIR="$(pwd)"
+          SOURCE_DIR="$(pwd -P)"
 
           cat > PKGBUILD <<EOF
           pkgname=sys-temp
@@ -56,6 +56,7 @@ jobs:
           license=('unknown')
           depends=('gcc-libs')
           makedepends=('rust')
+
           source=()
           sha256sums=()
 
@@ -68,11 +69,11 @@ jobs:
 
           package() {
               cd "\$_srcroot"
-              install -Dm755 target/release/sys-temp \\
-                  "\$pkgdir/usr/bin/sys-temp"
+              install -Dm755 target/release/sys-temp "\$pkgdir/usr/bin/sys-temp"
           }
           EOF
 
+          echo "Generated PKGBUILD:"
           cat PKGBUILD
       # Archパッケージ生成
       - name: Build package
