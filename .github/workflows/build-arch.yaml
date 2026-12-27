@@ -1,3 +1,4 @@
+
 name: Build Arch Package
 
 on:
@@ -16,20 +17,21 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: sys-temp
+
       # ビルド環境確認
       - name: Check environment
         run: |
-          set -e
+          set -euo pipefail
           rustc --version
           cargo --version
           makepkg --version
+          repo-add --version
 
       # Cargo.tomlから情報を取得
       - name: Read Cargo metadata
         id: metadata
         run: |
           set -euo pipefail
-
           cd sys-temp
 
           PKGVER=$(python3 -c '
@@ -41,7 +43,7 @@ jobs:
           echo "pkgver=$PKGVER" >> "$GITHUB_OUTPUT"
           echo "Package version: $PKGVER"
 
-        # PKGBUILDを自動生成
+      # PKGBUILD生成
       - name: Generate PKGBUILD
         env:
           PKGVER: ${{ steps.metadata.outputs.pkgver }}
@@ -76,6 +78,7 @@ jobs:
           EOF
 
           cat PKGBUILD
+
       # Archパッケージ生成
       - name: Build package
         run: |
@@ -89,20 +92,26 @@ jobs:
 
       # 生成物確認
       - name: Check package
+        id: package
         run: |
           set -euo pipefail
-
           shopt -s nullglob
+
           packages=(*.pkg.tar.zst)
 
-          if [ ${#packages[@]} -eq 0 ]; then
-              echo "Package was not generated!"
+          if [ "${#packages[@]}" -ne 1 ]; then
+              echo "Expected exactly one package"
               exit 1
           fi
 
-          ls -lh "${packages[@]}"
+          PACKAGE="${packages[0]}"
 
-      # Forgejo Artifactとして保存
+          echo "package=$PACKAGE" >> "$GITHUB_OUTPUT"
+
+          pacman -Qp "$PACKAGE"
+          ls -lh "$PACKAGE"
+
+      # Forgejo Artifact保存
       - name: Upload package artifact
         uses: https://code.forgejo.org/forgejo/upload-artifact@v4
         with:
@@ -110,3 +119,15 @@ jobs:
           path: "*.pkg.tar.zst"
           if-no-files-found: error
 
+      # ローカルPacmanリポジトリへ登録
+      - name: Deploy to local Pacman repository
+        env:
+          PACKAGE: ${{ steps.package.outputs.package }}
+        run: |
+          set -euo pipefail
+
+          echo "Deploying: $PACKAGE"
+
+          sudo -n /usr/local/sbin/deploy-pacman-package "$PWD/$PACKAGE"
+
+          echo "Pacman repository deployment completed."
