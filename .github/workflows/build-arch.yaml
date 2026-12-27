@@ -14,31 +14,8 @@ jobs:
       # ソースコード取得
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Debug workspace
-        run: |
-          set -x
-
-          echo "=== Current directory ==="
-          pwd -P
-
-          echo "=== Environment ==="
-          echo "GITHUB_WORKSPACE=$GITHUB_WORKSPACE"
-          echo "PWD=$PWD"
-
-          echo "=== Workspace files ==="
-          ls -la "$GITHUB_WORKSPACE"
-
-          echo "=== Cargo files ==="
-          find "$GITHUB_WORKSPACE" -maxdepth 5 \
-            \( -name Cargo.toml -o -name main.rs \) -print
-
-          echo "=== Cargo.toml ==="
-          cat "$GITHUB_WORKSPACE/Cargo.toml"
-
-          echo "=== PKGBUILD source root ==="
-          grep -n '_srcroot' PKGBUILD 2>/dev/null || true
-
+        with:
+          path: sys-temp
       # ビルド環境確認
       - name: Check environment
         run: |
@@ -52,6 +29,8 @@ jobs:
         id: metadata
         run: |
           set -euo pipefail
+
+          cd sys-temp
 
           PKGVER=$(python3 -c '
           import tomllib
