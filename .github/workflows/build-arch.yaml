@@ -1,4 +1,4 @@
-name: Build and Publish Arch Package
+name: Build Arch Package
 
 on:
   push:
@@ -11,9 +11,11 @@ jobs:
     runs-on: native-rust
 
     steps:
+      # ソースコード取得
       - name: Checkout
         uses: actions/checkout@v4
 
+      # ビルド環境確認
       - name: Check environment
         run: |
           set -e
@@ -21,85 +23,81 @@ jobs:
           cargo --version
           makepkg --version
 
-      - name: Build Arch package
+      # Cargo.tomlから情報を取得
+      - name: Read Cargo metadata
+        id: metadata
         run: |
           set -euo pipefail
 
-          if [ ! -f PKGBUILD ]; then
-            echo "PKGBUILD not found!"
-            exit 1
-          fi
+          PKGVER=$(python3 -c '
+          import tomllib
+          with open("Cargo.toml", "rb") as f:
+              print(tomllib.load(f)["package"]["version"])
+          ')
+
+          echo "pkgver=$PKGVER" >> "$GITHUB_OUTPUT"
+          echo "Package version: $PKGVER"
+
+      # PKGBUILDを自動生成
+      - name: Generate PKGBUILD
+        env:
+          PKGVER: ${{ steps.metadata.outputs.pkgver }}
+        run: |
+          cat > PKGBUILD <<EOF
+          pkgname=sys-temp
+          pkgver=${PKGVER}
+          pkgrel=1
+          pkgdesc="System temperature monitor TUI"
+          arch=('x86_64')
+          url="https://github.com/ZAKKTHAI/sys-temp"
+          license=('unknown')
+          depends=('gcc-libs')
+          makedepends=('rust')
+
+          source=()
+          sha256sums=()
+
+          build() {
+              cd "\$startdir"
+              cargo build --release --locked
+          }
+
+          package() {
+              cd "\$startdir"
+              install -Dm755 target/release/sys-temp \\
+                  "\$pkgdir/usr/bin/sys-temp"
+          }
+          EOF
+
+          cat PKGBUILD
+
+      # Archパッケージ生成
+      - name: Build package
+        run: |
+          set -euo pipefail
 
           makepkg --cleanbuild --nodeps --noconfirm
 
+      # 生成物確認
       - name: Check package
         run: |
           set -euo pipefail
+
           shopt -s nullglob
           packages=(*.pkg.tar.zst)
 
           if [ ${#packages[@]} -eq 0 ]; then
-            echo "No package generated!"
-            exit 1
+              echo "Package was not generated!"
+              exit 1
           fi
 
           ls -lh "${packages[@]}"
 
-      - name: Setup SSH
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.PACMAN_SSH_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.PACMAN_KNOWN_HOSTS }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
+      # Forgejo Artifactとして保存
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sys-temp-arch-package
+          path: "*.pkg.tar.zst"
+          if-no-files-found: error
 
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
-
-      - name: Upload package
-        env:
-          PACMAN_HOST: ${{ secrets.PACMAN_HOST }}
-          PACMAN_USER: ${{ secrets.PACMAN_USER }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          packages=(*.pkg.tar.zst)
-
-          for pkg in "${packages[@]}"; do
-            scp "$pkg" \
-              "${PACMAN_USER}@${PACMAN_HOST}:/srv/pacman/incoming/"
-          done
-
-      - name: Register package
-        env:
-          PACMAN_HOST: ${{ secrets.PACMAN_HOST }}
-          PACMAN_USER: ${{ secrets.PACMAN_USER }}
-        run: |
-          set -euo pipefail
-
-          ssh "${PACMAN_USER}@${PACMAN_HOST}" 'bash -s' <<'REMOTE'
-          set -euo pipefail
-
-          REPO="/srv/pacman"
-          INCOMING="$REPO/incoming"
-          DB="$REPO/custom.db.tar.gz"
-
-          shopt -s nullglob
-          packages=("$INCOMING"/*.pkg.tar.zst)
-
-          if [ ${#packages[@]} -eq 0 ]; then
-            echo "No packages found!"
-            exit 1
-          fi
-
-          flock -x "$REPO/.repo.lock" \
-            repo-add -R "$DB" "${packages[@]}"
-
-          rm -f "${packages[@]}"
-
-          echo "Repository updated successfully!"
-          REMOTE
