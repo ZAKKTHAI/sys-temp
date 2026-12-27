@@ -1,4 +1,4 @@
-
+```yaml
 name: Build and Publish Arch Package
 
 on:
@@ -9,37 +9,49 @@ on:
 
 jobs:
   build:
-    runs-on: archlinux
+    runs-on: native-rust
 
     steps:
-      # ソースコード取得
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Rust / makepkg でビルド
-      - name: Build Arch package
+      - name: Check environment
         run: |
           set -e
-          
+          rustc --version
+          cargo --version
+          makepkg --version
+
+      - name: Build Arch package
+        run: |
+          set -euo pipefail
+
           if [ ! -f PKGBUILD ]; then
             echo "PKGBUILD not found!"
             exit 1
           fi
 
-          makepkg --cleanbuild --syncdeps --noconfirm
+          makepkg --cleanbuild --nodeps --noconfirm
 
-      # パッケージの存在確認
       - name: Check package
         run: |
-          set -e
-          ls -lh *.pkg.tar.zst
+          set -euo pipefail
+          shopt -s nullglob
+          packages=(*.pkg.tar.zst)
 
-      # SSH設定
+          if [ ${#packages[@]} -eq 0 ]; then
+            echo "No package generated!"
+            exit 1
+          fi
+
+          ls -lh "${packages[@]}"
+
       - name: Setup SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.PACMAN_SSH_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.PACMAN_KNOWN_HOSTS }}
         run: |
+          set -euo pipefail
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
 
@@ -49,25 +61,27 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      # pacmanサーバーへ転送
       - name: Upload package
         env:
           PACMAN_HOST: ${{ secrets.PACMAN_HOST }}
           PACMAN_USER: ${{ secrets.PACMAN_USER }}
         run: |
-          set -e
+          set -euo pipefail
+          shopt -s nullglob
+          packages=(*.pkg.tar.zst)
 
-          for pkg in *.pkg.tar.zst; do
+          for pkg in "${packages[@]}"; do
             scp "$pkg" \
               "${PACMAN_USER}@${PACMAN_HOST}:/srv/pacman/incoming/"
           done
 
-      # pacmanリポジトリへ登録
       - name: Register package
         env:
           PACMAN_HOST: ${{ secrets.PACMAN_HOST }}
           PACMAN_USER: ${{ secrets.PACMAN_USER }}
         run: |
+          set -euo pipefail
+
           ssh "${PACMAN_USER}@${PACMAN_HOST}" 'bash -s' <<'REMOTE'
           set -euo pipefail
 
@@ -83,12 +97,11 @@ jobs:
             exit 1
           fi
 
-          # 排他ロック付きでDB更新
           flock -x "$REPO/.repo.lock" \
             repo-add -R "$DB" "${packages[@]}"
 
-          # 登録済みパッケージを削除
           rm -f "${packages[@]}"
 
           echo "Repository updated successfully!"
           REMOTE
+```
