@@ -48,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          SOURCE_DIR="$(pwd -P)"
+          SOURCE_DIR="$(pwd -P)/sys-temp"
 
           cat > PKGBUILD <<EOF
           pkgname=sys-temp
@@ -59,7 +59,6 @@ jobs:
           license=('unknown')
           depends=('gcc-libs')
           makedepends=('rust')
-
           source=()
           sha256sums=()
 
@@ -76,7 +75,6 @@ jobs:
           }
           EOF
 
-          echo "Generated PKGBUILD:"
           cat PKGBUILD
       # Archパッケージ生成
       - name: Build package
