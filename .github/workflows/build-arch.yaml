@@ -42,14 +42,14 @@ jobs:
       - name: Generate PKGBUILD
         env:
           PKGVER: ${{ steps.metadata.outputs.pkgver }}
+          SOURCE_DIR: ${{ github.workspace }}
         run: |
-          cat > PKGBUILD <<EOF
+          cat > PKGBUILD <<'EOF'
           pkgname=sys-temp
-          pkgver=${PKGVER}
+          pkgver=0.1.0
           pkgrel=1
           pkgdesc="System temperature monitor TUI"
           arch=('x86_64')
-          url="https://github.com/ZAKKTHAI/sys-temp"
           license=('unknown')
           depends=('gcc-libs')
           makedepends=('rust')
@@ -58,18 +58,18 @@ jobs:
           sha256sums=()
 
           build() {
-              cd "\$startdir"
+              cd "$SOURCE_DIR"
               cargo build --release --locked
           }
 
           package() {
-              cd "\$startdir"
-              install -Dm755 target/release/sys-temp \\
-                  "\$pkgdir/usr/bin/sys-temp"
+              cd "$SOURCE_DIR"
+              install -Dm755 target/release/sys-temp \
+                  "$pkgdir/usr/bin/sys-temp"
           }
           EOF
 
-          cat PKGBUILD
+          sed -i "s/^pkgver=.*/pkgver=${PKGVER}/" PKGBUILD
 
       # Archパッケージ生成
       - name: Build package
