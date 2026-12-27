@@ -39,38 +39,41 @@ jobs:
           echo "Package version: $PKGVER"
 
       # PKGBUILDを自動生成
-      - name: Generate PKGBUILD
+        - name: Generate PKGBUILD
         env:
           PKGVER: ${{ steps.metadata.outputs.pkgver }}
-          SOURCE_DIR: ${{ github.workspace }}
         run: |
-          cat > PKGBUILD <<'EOF'
+          set -euo pipefail
+
+          SOURCE_DIR="$(pwd)"
+
+          cat > PKGBUILD <<EOF
           pkgname=sys-temp
-          pkgver=0.1.0
+          pkgver=${PKGVER}
           pkgrel=1
           pkgdesc="System temperature monitor TUI"
           arch=('x86_64')
           license=('unknown')
           depends=('gcc-libs')
           makedepends=('rust')
-
           source=()
           sha256sums=()
 
+          _srcroot='${SOURCE_DIR}'
+
           build() {
-              cd "$SOURCE_DIR"
+              cd "\$_srcroot"
               cargo build --release --locked
           }
 
           package() {
-              cd "$SOURCE_DIR"
-              install -Dm755 target/release/sys-temp \
-                  "$pkgdir/usr/bin/sys-temp"
+              cd "\$_srcroot"
+              install -Dm755 target/release/sys-temp \\
+                  "\$pkgdir/usr/bin/sys-temp"
           }
           EOF
 
-          sed -i "s/^pkgver=.*/pkgver=${PKGVER}/" PKGBUILD
-
+          cat PKGBUILD
       # Archパッケージ生成
       - name: Build package
         run: |
